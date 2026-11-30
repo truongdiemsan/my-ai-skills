@@ -4,7 +4,7 @@ import requests
 from openai import OpenAI
 
 # 1. Cấu hình đường dẫn GitHub Raw để tải prompt
-PROMPT_CODE_REVIEW_URL = "https://raw.githubusercontent.com/CHÈN_USERNAME_GITHUB_CỦA_BẠN/my-ai-skills/main/code-review-gpt.md"
+PROMPT_CODE_REVIEW_URL = "https://raw.githubusercontent.com/truongdiemsan/my-ai-skills/main/code-review-gpt.md"
 
 # 2. Khởi tạo kết nối tới LM Studio Local Server (Port 1234)
 client = OpenAI(base_url="http://localhost:1234/v1", api_key="lm-studio")
