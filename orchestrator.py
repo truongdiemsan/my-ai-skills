@@ -3,72 +3,64 @@ import subprocess
 import requests
 from openai import OpenAI
 
-# 1. Cấu hình đường dẫn GitHub Raw để tải prompt
 PROMPT_CODE_REVIEW_URL = "https://raw.githubusercontent.com/truongdiemsan/my-ai-skills/main/code-review-gpt.md"
+MAX_DIFF_CHARS = 12000
 
-# 2. Khởi tạo kết nối tới LM Studio Local Server (Port 1234)
-client = OpenAI(base_url="http://localhost:1234/v1", api_key="lm-studio")
+client = OpenAI(base_url="http://127.0.0.1:1234/v1", api_key="lm-studio")
 
 def fetch_prompt(url):
-    """Tải prompt mới nhất từ GitHub Repo"""
     try:
-        response = requests.get(url)
-        if response.status_code == 200:
-            return response.text
-        else:
-            print(f"⚠️ Không tải được prompt từ GitHub (Mã lỗi: {response.status_code}). Sử dụng prompt mặc định.")
-            return "Bạn là QA Auditor. Hãy tìm lỗi logic trong git diff sau."
-    except Exception as e:
-        print(f"⚠️ Lỗi kết nối GitHub: {e}")
-        return "Bạn là QA Auditor. Hãy tìm lỗi logic trong git diff sau."
+        r = requests.get(url, timeout=15)
+        if r.status_code == 200:
+            return r.text
+    except Exception:
+        pass
+    return "Bạn là QA Auditor khó tính. Chỉ liệt kê lỗi logic, edge case và thiếu validate trong git diff. Không khen ngợi."
+
+def get_loaded_model():
+    try:
+        models = client.models.list()
+        if models.data:
+            return models.data[0].id
+    except Exception:
+        pass
+    return "qwen2.5-coder-14b-instruct"
 
 def run_pipeline():
-    print("🚀 [Bước 1] Lấy git diff mới nhất từ thay đổi của Claude...")
-    try:
-        git_diff = subprocess.check_output(["git", "diff", "HEAD~1"]).decode("utf-8")
-    except Exception as e:
-        print("❌ Lỗi khi lấy git diff. Đảm bảo đây là một Git Repository và đã có commit.")
-        return
-
+    print("[Buoc 1] Lay git diff moi nhat...")
+    git_diff = subprocess.check_output(["git", "diff", "HEAD~1"], stderr=subprocess.STDOUT).decode("utf-8", errors="replace")
     if not git_diff.strip():
-        print("⚠️ Không tìm thấy thay đổi nào trong code (git diff rỗng)!")
+        print("Khong co thay doi nao trong git diff.")
         return
+    if len(git_diff) > MAX_DIFF_CHARS:
+        print(f"Diff dai ({len(git_diff)} ky tu), cat con {MAX_DIFF_CHARS} ky tu dau.")
+        git_diff = git_diff[:MAX_DIFF_CHARS] + "\n\n... [DA CAT BOT] ..."
 
-    print("📥 [Bước 2] Tải quy tắc Code Review từ GitHub Repo...")
+    print("[Buoc 2] Tai prompt code review...")
     system_prompt = fetch_prompt(PROMPT_CODE_REVIEW_URL)
 
-    print("🔍 [Bước 3] Đang gửi code sang Qwen2.5-Coder trên LM Studio để soi lỗi...")
+    model_name = get_loaded_model()
+    print(f"[Buoc 3] Gui code sang {model_name}...")
     try:
-        review_response = client.chat.completions.create(
-            model="local-model", # LM Studio tự dùng model đang load (Qwen2.5-Coder-14B)
+        res = client.chat.completions.create(
+            model=model_name,
             messages=[
                 {"role": "system", "content": system_prompt},
-                {"role": "user", "content": f"Hãy rà soát đoạn git diff sau đây:\n\n{git_diff}"}
+                {"role": "user", "content": f"Hay ra soat doan git diff sau:\n\n{git_diff}"},
             ],
-            temperature=0.2
+            temperature=0.2,
         )
-        code_bugs = review_response.choices[0].message.content
+        code_bugs = res.choices[0].message.content
     except Exception as e:
-        print(f"❌ Không thể kết nối LM Studio. Bạn đã Start Server tại localhost:1234 chưa? Lỗi: {e}")
+        print(f"Loi khi goi LM Studio: {e}")
         return
 
-    print("📝 [Bước 4] Đóng gói báo cáo nghiệm thu...")
-    report_content = f"""# BÁO CÁO NGHIỆM THU KIỂM THỬ TỰ ĐỘNG
-
-## 1. Kết quả rà soát Code (Qwen2.5-Coder / LM Studio):
-{code_bugs}
-
----
-*Báo cáo được khởi tạo tự động bởi hệ thống Multi-AI Orchestrator.*
-"""
-    
+    print("[Buoc 4] Xuat bao cao...")
     os.makedirs("reports", exist_ok=True)
-    report_path = os.path.join("reports", "REPORT_LATEST.md")
-    with open(report_path, "w", encoding="utf-8") as f:
-        f.write(report_content)
-
-    print(f"✅ Đã hoàn tất! Báo cáo được lưu tại: `{report_path}`.")
-    print("👉 Bây giờ bạn chỉ cần mở file báo cáo và ném danh sách bug lại cho Claude sửa!")
+    out_path = os.path.join("reports", "REPORT_LATEST.md")
+    with open(out_path, "w", encoding="utf-8") as f:
+        f.write(f"# BAO CAO NGHIEM THU\n\n## Model: {model_name}\n\n{code_bugs}\n")
+    print(f"Hoan tat! Da luu tai {out_path}")
 
 if __name__ == "__main__":
     run_pipeline()
